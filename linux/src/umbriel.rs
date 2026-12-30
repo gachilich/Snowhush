@@ -181,13 +181,19 @@ impl State {
 
     fn report(&self) -> Option<Report> {
         let screens = self.screens.as_ref()?;
-        let mut report = Report { screens: screens.clone(), hidden: self.overview || self.locked, allow_large_tiles: true, ..Report::default() };
+        let mut report = Report { screens: screens.clone(), hidden: self.locked, allow_large_tiles: true, ..Report::default() };
         report.panels = noctalia_panels(&self.layers, screens, &self.config);
         for v in self.views.as_ref()? {
             if v.id.is_empty() {
                 continue;
             }
-            let Some(screen) = screens.iter().find(|s| s.name == v.output && v.visible) else {
+            // Overview keeps the panel and snowfall visible. Park window drifts
+            // until the previews return to their normal desktop geometry.
+            if self.overview || !v.visible {
+                report.elsewhere.push(v.id.clone());
+                continue;
+            }
+            let Some(screen) = screens.iter().find(|s| s.name == v.output) else {
                 report.elsewhere.push(v.id.clone());
                 continue;
             };
@@ -352,10 +358,22 @@ mod tests {
         assert_eq!(state.report().unwrap().windows[0].w, 1896.);
         state.views.as_mut().unwrap()[0].visible = false;
         assert!(state.report().unwrap().windows.is_empty());
+    }
+
+    #[test]
+    fn overview_keeps_snowfall_and_parks_window_drifts() {
+        let mut state = snapshot();
+        let desktop = state.report().unwrap();
         state.apply(Event::Overview { open: true });
-        assert!(state.report().unwrap().hidden);
-        state.apply(Event::SessionLock { state: "locked".into() });
+        let overview = state.report().unwrap();
+        assert!(!overview.hidden);
+        assert_eq!(overview.screens, desktop.screens);
+        assert!(overview.windows.is_empty());
+        assert_eq!(overview.elsewhere, ["tile"]);
         state.apply(Event::Overview { open: false });
+        assert_eq!(state.report().unwrap(), desktop);
+        state.apply(Event::Overview { open: true });
+        state.apply(Event::SessionLock { state: "locked".into() });
         assert!(state.report().unwrap().hidden);
     }
 
