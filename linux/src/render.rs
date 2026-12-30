@@ -473,15 +473,24 @@ impl Gpu {
 
     /// `panel` is a rectangle the panel stands in front of, left, bottom, right, top in the simulation's
     /// coordinates: nothing of the snow shows inside it.
+    #[allow(clippy::too_many_arguments)]
     pub fn draw(
         &mut self,
         surface: &Surface,
+        strip: Option<&Surface>,
         simulation: &SnowSimulation,
         ambient: Ambient,
         panel: Option<[f32; 4]>,
         time: f32,
         opacity: f32,
     ) -> Result<(), String> {
+        if let Some(strip) = strip {
+            self.egl.make_current(self.display, Some(strip.surface), Some(strip.surface), Some(self.context)).map_err(|e| e.to_string())?;
+            unsafe {
+                self.gl.clear_color(0., 0., 0., 0.);
+                self.gl.clear(glow::COLOR_BUFFER_BIT);
+            }
+        }
         self.egl.make_current(self.display, Some(surface.surface), Some(surface.surface), Some(self.context)).map_err(|error| error.to_string())?;
         let sprite_count = simulation.sprite_count();
         self.sprites.resize(sprite_count, Sprite::default());
@@ -522,7 +531,8 @@ impl Gpu {
         let shake = simulation.shake();
         let shake = [shake.x, shake.y];
         // An empty rectangle hides nothing.
-        let panel = panel.unwrap_or([0.0; 4]);
+        let panel_top = panel.map(|p| p[3]);
+        let panel = panel.filter(|_| strip.is_none()).unwrap_or([0.0; 4]);
         let autumn = if simulation.leafy() { 1.0 } else { 0.0 };
         let blossom = if simulation.blossom() { 1.0 } else { 0.0 };
         let wilt = if simulation.wilts() { 1.0 } else { 0.0 };
@@ -644,6 +654,12 @@ impl Gpu {
                 gl.uniform_4_f32_slice(pile.location("panel"), &panel);
                 gl.uniform_1_f32(pile.location("wilt"), wilt);
                 for layer in &piles {
+                    // Only the ground and the top bar remain in workspace overview.
+                    let bar = strip.filter(|_| panel_top.is_some_and(|top| layer.origin.y >= top));
+                    if let Some(bar) = bar {
+                        self.egl.make_current(self.display, Some(bar.surface), Some(bar.surface), Some(self.context)).map_err(|e| e.to_string())?;
+                        gl.viewport(0, bar.height - surface.height, bar.width, surface.height);
+                    }
                     let count = layer.occluders.len().min(OCCLUDERS);
                     let occluders: Vec<f32> = layer.occluders[..count].iter().flatten().copied().collect();
                     gl.uniform_1_i32(pile.location("columnCount"), layer.count as i32);
@@ -658,6 +674,12 @@ impl Gpu {
                         gl.uniform_4_f32_slice(pile.location("occluders"), &occluders);
                     }
                     gl.draw_arrays(glow::TRIANGLE_STRIP, 0, 4);
+                    if bar.is_some() {
+                        self.egl
+                            .make_current(self.display, Some(surface.surface), Some(surface.surface), Some(self.context))
+                            .map_err(|e| e.to_string())?;
+                        gl.viewport(0, 0, surface.width, surface.height);
+                    }
                 }
             }
             if !signs.is_empty() {
@@ -796,6 +818,11 @@ impl Gpu {
                 gl.draw_arrays(glow::TRIANGLE_STRIP, 0, 4);
             }
             gl.bind_vertex_array(None);
+        }
+        if let Some(strip) = strip {
+            self.egl.make_current(self.display, Some(strip.surface), Some(strip.surface), Some(self.context)).map_err(|e| e.to_string())?;
+            self.egl.swap_buffers(self.display, strip.surface).map_err(|e| e.to_string())?;
+            self.egl.make_current(self.display, Some(surface.surface), Some(surface.surface), Some(self.context)).map_err(|e| e.to_string())?;
         }
         self.egl.swap_buffers(self.display, surface.surface).map_err(|error| error.to_string())
     }

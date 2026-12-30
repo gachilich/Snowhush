@@ -8,7 +8,7 @@ Snowhush subscribes to window, output, overview and session lock events on `UMBR
 
 For a floating Noctalia top bar, enable **Accumulate → Panel**. In `~/.config/snowhush/settings`, set `panelPassPercent=50` and restart Snowhush. Each settling snowflake that hits the panel has a 50% chance to continue to the windows or ground below. Use 0 to catch all of them or 100 to let them all through. Ground accumulation uses `settleGround=1`.
 
-In workspace overview, Umbriel mirrors the snow into each workspace with its wallpaper. Keep `overview.workspace_wallpaper` enabled. Previews on the same display share a snowfall simulation. Window and panel drifts return after closing overview.
+In workspace overview, Umbriel mirrors the snow into each workspace with its wallpaper. Keep `overview.workspace_wallpaper` enabled. Previews on the same display share a snowfall simulation. A separate click-through layer keeps the drift on the Noctalia bar at desktop scale. Window drifts return after closing overview.
 
 ### NixOS
 

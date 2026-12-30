@@ -187,14 +187,11 @@ impl State {
         let screens = self.screens.as_ref()?;
         let mut report = Report { screens: screens.clone(), hidden: self.locked, allow_large_tiles: true, ..Report::default() };
         report.workspace_preview = self.workspace_preview;
-        let panels = noctalia_panels(&self.layers, screens, &self.config);
-        if self.workspace_preview {
-            report.elsewhere.extend(panels.into_iter().map(|p| p.id));
+        report.panels = noctalia_panels(&self.layers, screens, &self.config);
+        if self.workspace_preview && report.panels.is_empty() {
             for display in &mut report.screens {
                 (display.ax, display.ay, display.aw, display.ah) = (display.x, display.y, display.w, display.h);
             }
-        } else {
-            report.panels = panels;
         }
         for v in self.views.as_ref()? {
             if v.id.is_empty() {
@@ -326,7 +323,7 @@ mod tests {
         let shelf = windows::shelf(&report, &report.screens[0]).unwrap();
         assert!(windows::exists(&report, shelf.id));
         state.apply(Event::Overview { open: true, mode: "workspaces".into() });
-        assert!(windows::elsewhere(&state.report().unwrap(), shelf.id));
+        assert_eq!(windows::shelf(&state.report().unwrap(), &report.screens[0]), Some(shelf));
         state.apply(Event::Overview { open: false, mode: "workspaces".into() });
         assert!(windows::exists(&state.report().unwrap(), shelf.id));
         assert_eq!(shelf.rect, Area { x: -1840., y: 8., w: 1760., h: 34. });

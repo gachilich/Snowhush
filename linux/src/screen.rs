@@ -53,6 +53,9 @@ pub struct Screen {
     pub bounds: Area,
     layer: LayerSurface,
     surface: Option<Surface>,
+    // During workspace overview the main surface is mirrored into the cards.
+    // Only the panel drift remains at desktop scale.
+    strip: Option<(LayerSurface, Option<Surface>, u32)>,
     /// Space left free at the display's edges, top, right, bottom, left: the panels the work area leaves out.
     margins: (i32, i32, i32, i32),
     /// The bottom panel's visible part, which the snow lies on; the ground is then the display's bottom edge.
@@ -132,6 +135,7 @@ impl Screen {
             bounds,
             layer,
             surface: None,
+            strip: None,
             margins: (0, 0, 0, 0),
             shelf: None,
             panel: true,
@@ -160,6 +164,49 @@ impl Screen {
             failure_logged: None,
             renew: false,
             picture: None,
+        }
+    }
+
+    pub fn overview_strip(&mut self, preview: bool, compositor: &CompositorState, shell: &LayerShell, qh: &QueueHandle<App>, gpu: &Gpu) {
+        let height =
+            self.shelf.filter(|s| preview && s.rect.y < self.bounds.y + self.bounds.h / 2.).map(|s| (s.rect.bottom() - self.bounds.y).ceil() as u32);
+        if height == self.strip.as_ref().map(|s| s.2) {
+            return;
+        }
+        self.drop_strip(gpu);
+        let Some(height) = height else { return };
+        let surface = compositor.create_surface(qh);
+        let Ok(region) = Region::new(compositor) else { return };
+        surface.set_input_region(Some(region.wl_region()));
+        let layer = shell.create_layer_surface(qh, surface, Layer::Top, Some("snowhush-panel"), Some(&self.output));
+        layer.set_anchor(Anchor::TOP | Anchor::LEFT | Anchor::RIGHT);
+        layer.set_size(0, height);
+        layer.set_exclusive_zone(-1);
+        layer.set_keyboard_interactivity(KeyboardInteractivity::None);
+        layer.commit();
+        self.strip = Some((layer, None, height));
+    }
+
+    pub fn is_strip(&self, layer: &LayerSurface) -> bool {
+        self.strip.as_ref().is_some_and(|(l, _, _)| l.wl_surface() == layer.wl_surface())
+    }
+
+    pub fn configure_strip(&mut self, gpu: &Gpu, width: u32, height: u32) {
+        if let Some((layer, surface, _)) = &mut self.strip {
+            match surface {
+                Some(s) => gpu.resize(s, width as i32, height as i32),
+                None => match gpu.surface(layer.wl_surface(), width as i32, height as i32) {
+                    Ok(s) => *surface = Some(s),
+                    Err(error) => log!("{}: panel surface: {error}", self.name),
+                },
+            }
+            self.resume();
+        }
+    }
+
+    pub fn drop_strip(&mut self, gpu: &Gpu) {
+        if let Some((_, Some(surface), _)) = self.strip.take() {
+            gpu.release(surface);
         }
     }
 
@@ -409,7 +456,8 @@ impl Screen {
             None => gpu.surface(self.layer.wl_surface(), self.size.0 as i32, self.size.1 as i32)?,
         };
         self.renew = false;
-        let drawn = gpu.draw(&surface, &self.simulation, ambient, panel, time, self.opacity);
+        let strip = self.strip.as_ref().and_then(|(_, s, _)| s.as_ref());
+        let drawn = gpu.draw(&surface, strip, &self.simulation, ambient, panel, time, self.opacity);
         self.surface = Some(surface);
         drawn
     }
@@ -585,6 +633,7 @@ impl Screen {
     }
 
     pub fn release(mut self, gpu: &Gpu) {
+        self.drop_strip(gpu);
         if let Some(surface) = self.surface.take() {
             gpu.release(surface);
         }

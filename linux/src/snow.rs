@@ -634,10 +634,14 @@ impl App {
             return;
         }
         self.gpu_renewed_at = Some(now);
-        self.screens.iter_mut().for_each(|screen| screen.drop_surface(&self.gpu));
+        self.screens.iter_mut().for_each(|screen| {
+            screen.drop_strip(&self.gpu);
+            screen.drop_surface(&self.gpu)
+        });
         match Gpu::new(self.wayland.backend().display_ptr().cast()) {
             Ok(gpu) => {
                 self.gpu = gpu;
+                self.place_screens();
                 log!("graphics lost; started again on {}", self.gpu.adapter);
             }
             Err(error) => log!("graphics lost; starting again failed: {error}"),
@@ -830,6 +834,7 @@ impl App {
         for screen in &mut self.screens {
             let Some(display) = report.screens.iter().find(|display| display.name == screen.name) else { continue };
             screen.place(Area::bounds(display), Area::work(display), windows::shelf(&report, display));
+            screen.overview_strip(report.workspace_preview, &self.compositor, &self.layer_shell, &self.qh, &self.gpu);
             let walls = windows::walls(display, &report.screens);
             screen.simulation.walls = walls;
             screen.simulation.neighbours = (!walls.0, !walls.1);
@@ -1086,6 +1091,10 @@ impl LayerShellHandler for App {
             self.displays_changed_at = Some(Instant::now());
             return;
         }
+        if let Some(screen) = self.screens.iter_mut().find(|s| s.is_strip(layer)) {
+            screen.drop_strip(&self.gpu);
+            return;
+        }
         if let Some(index) = self.screens.iter().position(|screen| screen.is(layer)) {
             let screen = self.screens.swap_remove(index);
             log!("{}: overlay closed", screen.name);
@@ -1098,6 +1107,8 @@ impl LayerShellHandler for App {
         let (width, height) = configure.new_size;
         if let Some(screen) = self.screens.iter_mut().find(|screen| screen.is(layer)) {
             screen.configure(&self.gpu, width, height);
+        } else if let Some(screen) = self.screens.iter_mut().find(|s| s.is_strip(layer)) {
+            screen.configure_strip(&self.gpu, width, height);
         } else if let Some(picture) = self.screens.iter_mut().find_map(|screen| screen.picture.as_mut().filter(|picture| picture.is(layer))) {
             picture.configure(&self.gpu, width, height);
         }
