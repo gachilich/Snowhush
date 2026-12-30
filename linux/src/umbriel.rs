@@ -10,7 +10,7 @@ use std::sync::Arc;
 use serde::Deserialize;
 
 use crate::log;
-use crate::source::{self, Display, Report, Shared, Window};
+use crate::source::{self, Display, Panel, Report, Shared, Window};
 
 pub fn socket() -> Option<PathBuf> {
     if let Some(path) = std::env::var_os("UMBRIEL_SOCKET").filter(|s| !s.is_empty()) {
@@ -91,9 +91,60 @@ struct View {
 }
 
 #[derive(Deserialize)]
+struct Layer {
+    namespace: String,
+    output: String,
+    mapped: bool,
+    exclusive_zone: f64,
+    x: f64,
+    y: f64,
+    w: f64,
+}
+
+// The layer includes transparent shadow padding. Noctalia measures the
+// visible bar margins from the output edges, in logical pixels.
+fn noctalia_panels(layers: &[Layer], screens: &[Display], config: &str) -> Vec<Panel> {
+    layers
+        .iter()
+        .filter_map(|layer| {
+            let name = layer.namespace.strip_prefix("noctalia-bar-")?;
+            let screen = screens.iter().find(|s| s.name == layer.output)?;
+            if !layer.mapped || layer.exclusive_zone <= 0. || layer.y != screen.y || layer.w < screen.w / 2. {
+                return None;
+            }
+            let section = format!("[bar.{name}]");
+            let margin = |key: &str| {
+                config.lines().map(str::trim).skip_while(|l| *l != section).skip(1).take_while(|l| !l.starts_with('[')).find_map(|l| {
+                    let (k, v) = l.split_once('=')?;
+                    if k.trim() != key {
+                        return None;
+                    }
+                    v.split('#').next()?.trim().parse::<f64>().ok()
+                })
+            };
+            let gap = margin("margin_edge").unwrap_or(0.);
+            let inset = margin("margin_ends").unwrap_or(layer.x - screen.x).max(layer.x - screen.x);
+            let h = layer.exclusive_zone - gap;
+            let w = screen.w - 2. * inset;
+            if gap <= 0. || h <= 0. || w <= 0. {
+                return None;
+            }
+            Some(Panel { id: format!("{}:{}", layer.namespace, screen.name), x: screen.x + inset, y: screen.y + gap, w, h })
+        })
+        .collect()
+}
+
+fn bar_config() -> String {
+    let dir =
+        std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")));
+    dir.and_then(|dir| std::fs::read_to_string(dir.join("noctalia/config.toml")).ok()).unwrap_or_default()
+}
+
+#[derive(Deserialize)]
 #[serde(tag = "event", content = "data", rename_all = "snake_case")]
 enum Event {
     Outputs(Vec<Output>),
+    Layers(Vec<Layer>),
     Windows(Vec<View>),
     Overview { open: bool },
     SessionLock { state: String },
@@ -101,6 +152,8 @@ enum Event {
 
 #[derive(Default)]
 struct State {
+    layers: Vec<Layer>,
+    config: String,
     screens: Option<Vec<Display>>,
     views: Option<Vec<View>>,
     overview: bool,
@@ -110,6 +163,10 @@ struct State {
 impl State {
     fn apply(&mut self, event: Event) {
         match event {
+            Event::Layers(layers) => {
+                self.layers = layers;
+                self.config = bar_config();
+            }
             Event::Outputs(outputs) => self.screens = Some(outputs.into_iter().filter(|o| o.enabled).map(Display::from).collect()),
             Event::Windows(mut views) => {
                 // No stacking index in the IPC. Prefer pinned windows, dialogs
@@ -125,6 +182,7 @@ impl State {
     fn report(&self) -> Option<Report> {
         let screens = self.screens.as_ref()?;
         let mut report = Report { screens: screens.clone(), hidden: self.overview || self.locked, allow_large_tiles: true, ..Report::default() };
+        report.panels = noctalia_panels(&self.layers, screens, &self.config);
         for v in self.views.as_ref()? {
             if v.id.is_empty() {
                 continue;
@@ -163,7 +221,7 @@ impl State {
 
 fn listen(path: &std::path::Path, shared: &Shared, retry: &mut Option<std::time::Duration>) -> std::io::Result<()> {
     let mut stream = UnixStream::connect(path)?;
-    stream.write_all(b"{\"cmd\":\"subscribe\",\"events\":[\"outputs\",\"windows\",\"overview\",\"session_lock\"]}\n")?;
+    stream.write_all(b"{\"cmd\":\"subscribe\",\"events\":[\"outputs\",\"layers\",\"windows\",\"overview\",\"session_lock\"]}\n")?;
     let mut state = State::default();
     let mut last = None;
     for line in BufReader::new(stream).lines() {
@@ -230,6 +288,26 @@ mod tests {
             .unwrap(),
         );
         state
+    }
+
+    #[test]
+    fn top_bar_excludes_shadow() {
+        let mut state = snapshot();
+        state.config = "[bar.main]\nmargin_edge = 8\nmargin_ends = 80".into();
+        state.layers = vec![Layer {
+            namespace: "noctalia-bar-main".into(),
+            output: "left".into(),
+            mapped: true,
+            exclusive_zone: 42.,
+            x: -1852.,
+            y: 0.,
+            w: 1784.,
+        }];
+        let report = state.report().unwrap();
+        let shelf = windows::shelf(&report, &report.screens[0]).unwrap();
+        assert_eq!(shelf.rect, Area { x: -1840., y: 8., w: 1760., h: 34. });
+        state.layers[0].mapped = false;
+        assert!(state.report().unwrap().panels.is_empty());
     }
 
     fn accumulated(report: &Report) -> usize {

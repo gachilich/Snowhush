@@ -241,10 +241,11 @@ impl Screen {
             self.simulation.shelf = shelf.map(|shelf| shelf.id);
             self.windows_seen = 0;
         }
+        let top_panel = shelf.is_some_and(|s| s.rect.bottom() <= work.y + 1.0);
         let margins = (
-            (work.y - bounds.y).round() as i32,
+            if top_panel { 0 } else { (work.y - bounds.y).round() as i32 },
             (bounds.right() - work.right()).round() as i32,
-            if shelf.is_some() { 0 } else { (bounds.bottom() - work.bottom()).round() as i32 },
+            if shelf.is_some() && !top_panel { 0 } else { (bounds.bottom() - work.bottom()).round() as i32 },
             (work.x - bounds.x).round() as i32,
         );
         if margins == self.margins || margins.0 < 0 || margins.1 < 0 || margins.2 < 0 || margins.3 < 0 {

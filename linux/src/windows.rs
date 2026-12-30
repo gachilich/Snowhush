@@ -54,6 +54,13 @@ pub struct Shelf {
 /// fills the room the work area leaves.
 pub fn shelf(report: &Report, display: &Display) -> Option<Shelf> {
     let (bounds, work) = (Area::bounds(display), Area::work(display));
+    if let Some(panel) = report
+        .panels
+        .iter()
+        .find(|p| p.id.starts_with("noctalia-bar-") && p.x >= bounds.x && p.x + p.w <= bounds.right() && p.y > bounds.y && p.y + p.h <= work.y + 1.)
+    {
+        return Some(Shelf { id: window_id(&panel.id), rect: Area { x: panel.x, y: panel.y, w: panel.w, h: panel.h }, radius: 4. });
+    }
     let room = bounds.bottom() - work.bottom();
     if room < 4.0 {
         return None;
