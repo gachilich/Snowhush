@@ -146,7 +146,7 @@ enum Event {
     Outputs(Vec<Output>),
     Layers(Vec<Layer>),
     Windows(Vec<View>),
-    Overview { open: bool },
+    Overview { open: bool, mode: String },
     SessionLock { state: String },
 }
 
@@ -157,6 +157,7 @@ struct State {
     screens: Option<Vec<Display>>,
     views: Option<Vec<View>>,
     overview: bool,
+    workspace_preview: bool,
     locked: bool,
 }
 
@@ -174,7 +175,10 @@ impl State {
                 views.sort_by_key(|v| std::cmp::Reverse((v.pinned, v.fullscreen, !v.parent.is_empty(), v.floating, v.active, v.focused)));
                 self.views = Some(views);
             }
-            Event::Overview { open } => self.overview = open,
+            Event::Overview { open, mode } => {
+                self.overview = open;
+                self.workspace_preview = open && mode == "workspaces";
+            }
             Event::SessionLock { state } => self.locked = state != "unlocked",
         }
     }
@@ -182,7 +186,16 @@ impl State {
     fn report(&self) -> Option<Report> {
         let screens = self.screens.as_ref()?;
         let mut report = Report { screens: screens.clone(), hidden: self.locked, allow_large_tiles: true, ..Report::default() };
-        report.panels = noctalia_panels(&self.layers, screens, &self.config);
+        report.workspace_preview = self.workspace_preview;
+        let panels = noctalia_panels(&self.layers, screens, &self.config);
+        if self.workspace_preview {
+            report.elsewhere.extend(panels.into_iter().map(|p| p.id));
+            for display in &mut report.screens {
+                (display.ax, display.ay, display.aw, display.ah) = (display.x, display.y, display.w, display.h);
+            }
+        } else {
+            report.panels = panels;
+        }
         for v in self.views.as_ref()? {
             if v.id.is_empty() {
                 continue;
@@ -311,9 +324,37 @@ mod tests {
         }];
         let report = state.report().unwrap();
         let shelf = windows::shelf(&report, &report.screens[0]).unwrap();
+        assert!(windows::exists(&report, shelf.id));
+        state.apply(Event::Overview { open: true, mode: "workspaces".into() });
+        assert!(windows::elsewhere(&state.report().unwrap(), shelf.id));
+        state.apply(Event::Overview { open: false, mode: "workspaces".into() });
+        assert!(windows::exists(&state.report().unwrap(), shelf.id));
         assert_eq!(shelf.rect, Area { x: -1840., y: 8., w: 1760., h: 34. });
         state.layers[0].mapped = false;
         assert!(state.report().unwrap().panels.is_empty());
+    }
+
+    #[test]
+    fn panel_pass_controls_accumulation() {
+        let area = Area { x: 0., y: 0., w: 960., h: 540. };
+        let shelf = windows::Shelf { id: 42, rect: Area { x: 0., y: 8., w: 960., h: 34. }, radius: 4. };
+        let surfaces = windows::surfaces(&Report::default(), &area, Some(&shelf), "test");
+        for pass in [0., 0.5, 1.] {
+            let mut sim = SnowSimulation::new(960., 540., 1.);
+            sim.accumulates = true;
+            sim.shelf = Some(42);
+            sim.panel_pass = pass;
+            sim.update_windows(&surfaces, 1.0 / 60.0, &Default::default(), &Default::default(), false);
+            for _ in 0..1200 {
+                sim.step(1.0 / 60.0, V2::new(-1e6, -1e6));
+            }
+            let mut buffer = vec![0.; sim.column_count()];
+            let piles = sim.write_layers(&mut buffer);
+            assert_eq!(piles.iter().any(|p| p.origin.y > 500.), pass < 1.);
+            if pass > 0. {
+                assert!(piles.iter().any(|p| p.origin.y < 10.));
+            }
+        }
     }
 
     fn accumulated(report: &Report) -> usize {
@@ -364,15 +405,16 @@ mod tests {
     fn overview_keeps_snowfall_and_parks_window_drifts() {
         let mut state = snapshot();
         let desktop = state.report().unwrap();
-        state.apply(Event::Overview { open: true });
+        state.apply(Event::Overview { open: true, mode: "workspaces".into() });
         let overview = state.report().unwrap();
         assert!(!overview.hidden);
-        assert_eq!(overview.screens, desktop.screens);
+        assert!(overview.workspace_preview);
+        assert_eq!(overview.screens[0].ay, overview.screens[0].y);
         assert!(overview.windows.is_empty());
         assert_eq!(overview.elsewhere, ["tile"]);
-        state.apply(Event::Overview { open: false });
+        state.apply(Event::Overview { open: false, mode: "workspaces".into() });
         assert_eq!(state.report().unwrap(), desktop);
-        state.apply(Event::Overview { open: true });
+        state.apply(Event::Overview { open: true, mode: "workspaces".into() });
         state.apply(Event::SessionLock { state: "locked".into() });
         assert!(state.report().unwrap().hidden);
     }

@@ -64,6 +64,9 @@ pub struct Report {
     /// A wide tile can still leave a gap above it in a scrolling layout.
     #[serde(skip)]
     pub allow_large_tiles: bool,
+    /// Umbriel mirrors bottom-layer surfaces into each workspace preview.
+    #[serde(skip)]
+    pub workspace_preview: bool,
     pub windows: Vec<Window>,
     /// Windows on other desktops or activities.
     pub elsewhere: Vec<String>,

@@ -913,6 +913,7 @@ fn fall(air: &mut Air, drop: &GlassDrop, layer: &SnowLayer, share: f32, below: f
         sway_rate: 0.0,
         sway_amount: 0.0,
         settles: true,
+        passed_panel: false,
         mass: 1.0,
         tint: [1.0; 3],
         tint_amount: 0.0,

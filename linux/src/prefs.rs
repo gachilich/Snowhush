@@ -17,6 +17,7 @@ pub struct Settings {
     pub ground: bool,
     /// Snow and leaves settle on a floating panel.
     pub panel: bool,
+    pub panel_pass_percent: u32,
     pub melt: bool,
     pub snow_on_windows: bool,
     pub behind_windows: bool,
@@ -77,6 +78,7 @@ impl Settings {
         let settings = Settings {
             intensity: read("intensity").map(|v| v.clamp(0, 100)).or(stop.map(|i| [0, 25, 50, 75, 50][i])).unwrap_or(if calm { 25 } else { 50 }),
             ground: read("settleGround").map_or(settled, |v| v != 0),
+            panel_pass_percent: read("panelPassPercent").unwrap_or(50).min(100),
             panel: read("settlePanel").map_or(settled, |v| v != 0),
             melt: read("meltSnow").is_none_or(|v| v != 0),
             snow_on_windows: settled && read("snowOnWindows").is_none_or(|v| v != 0),
@@ -109,10 +111,11 @@ impl Settings {
             .ok()
             .and_then(|text| text.lines().find_map(|line| line.strip_prefix("fightThrows=").and_then(|v| v.trim().parse::<u32>().ok())));
         let text = format!(
-            "intensity={}\nsettleGround={}\nsettlePanel={}\nmeltSnow={}\nsnowOnWindows={}\nbehindWindows={}\nshowOverFullScreen={}\nshowInScreenshots={}\ninstalledAt={}\nhalloweenOn={}\nhalloweenSkipped={}\nnewYearOn={}\nnewYearSkipped={}\nmode={}\nmixed={}\nmix0={}\nmix1={}\nautumn={}\nperformance={}\nfallingOpacity={}\nsettleWallpaper={}\nwallpaperDepth={}\npictureLevel={}\nfightThrows={}\nwind={}\nwindDirection={}\nwindRandom={}\n",
+            "intensity={}\nsettleGround={}\nsettlePanel={}\npanelPassPercent={}\nmeltSnow={}\nsnowOnWindows={}\nbehindWindows={}\nshowOverFullScreen={}\nshowInScreenshots={}\ninstalledAt={}\nhalloweenOn={}\nhalloweenSkipped={}\nnewYearOn={}\nnewYearSkipped={}\nmode={}\nmixed={}\nmix0={}\nmix1={}\nautumn={}\nperformance={}\nfallingOpacity={}\nsettleWallpaper={}\nwallpaperDepth={}\npictureLevel={}\nfightThrows={}\nwind={}\nwindDirection={}\nwindRandom={}\n",
             self.intensity,
             self.ground as u32,
             self.panel as u32,
+            self.panel_pass_percent,
             self.melt as u32,
             self.snow_on_windows as u32,
             self.behind_windows as u32,

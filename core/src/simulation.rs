@@ -308,6 +308,8 @@ struct Flake {
     sway_rate: f32,
     sway_amount: f32,
     settles: bool,
+    // Once through, do not roll again on every frame inside the drift.
+    passed_panel: bool,
     /// Scales the snow it leaves where it lands.
     mass: f32,
     tint: [f32; 3],
@@ -549,6 +551,8 @@ pub struct SnowSimulation {
     sweep_edges: HashMap<WindowId, f32>,
     /// The window that is a panel's shelf along the bottom of the screen, if any: pumpkins over it sit in its snow.
     pub shelf: Option<WindowId>,
+    /// Fraction of snow that continues past the panel to the surfaces below.
+    pub panel_pass: f32,
     /// A window about to come back over the ground, as a panel a full-screen app gave back: the drift under it rides up
     /// on it as it comes.
     lift_onto: Option<WindowId>,
@@ -620,6 +624,7 @@ impl SnowSimulation {
             covers: Vec::new(),
             sweep_edges: HashMap::new(),
             shelf: None,
+            panel_pass: 0.0,
             lift_onto: None,
             haunting: Haunting::new(),
             lanterns: Pumpkins::default(),
@@ -1223,6 +1228,7 @@ impl SnowSimulation {
                 sway_rate: random.range(0.6, 1.8),
                 sway_amount: random.range(8.0, 24.0),
                 settles: true,
+                passed_panel: false,
                 mass: 0.06,
                 tint: piece.color,
                 tint_amount: 1.0,
@@ -1594,7 +1600,17 @@ impl SnowSimulation {
             }
             if flake.settles && (self.accumulates || flake.rain()) && flake.blown == 0.0 {
                 let ground = self.ground_settles || flake.rain();
-                let hit = landing(&self.layers, &self.spans, flake.position.x, previous_y, flake.position.y, !self.crossed(flake.position), ground);
+                let mut hit =
+                    landing(&self.layers, &self.spans, flake.position.x, previous_y, flake.position.y, !self.crossed(flake.position), ground);
+                if flake.kind == Mode::Snow
+                    && let Some((li, _)) = hit
+                    && li != 0
+                    && self.shelf == Some(self.ids[li])
+                    && (flake.passed_panel || (self.panel_pass > 0.0 && (self.panel_pass >= 1.0 || self.air.random.next() < self.panel_pass)))
+                {
+                    self.air.flakes[i].passed_panel = true;
+                    hit = None;
+                }
                 // Only snow is handed over: leaves and rain on a window kept by another display fall on past it.
                 if !flake.rain()
                     && flake.leaf <= 0.0
@@ -3137,6 +3153,7 @@ impl Air {
             sway_rate: random.range(0.5, 1.4),
             sway_amount: if near { random.range(10.0, 20.0) } else { random.range(4.0, 9.0) + depth * 10.0 },
             settles: !near,
+            passed_panel: false,
             mass: 1.0,
             tint: [1.0; 3],
             tint_amount: 0.0,
@@ -3166,6 +3183,7 @@ impl Air {
             sway_rate: 0.0,
             sway_amount: 0.0,
             settles: true,
+            passed_panel: false,
             mass: 1.0,
             tint: [1.0; 3],
             tint_amount: 0.0,
@@ -3195,6 +3213,7 @@ impl Air {
             sway_rate: random.range(1.1, 2.0),
             sway_amount: random.range(26.0, 46.0) + depth * 20.0,
             settles: true,
+            passed_panel: false,
             mass: 1.0,
             tint: [1.0; 3],
             tint_amount: 0.0,

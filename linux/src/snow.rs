@@ -315,6 +315,10 @@ fn watch_lock(bus: &Bus, commands: calloop::channel::Sender<Command>) {
 }
 
 impl App {
+    fn behind(&self) -> bool {
+        self.settings.behind_windows || self.report.1.as_ref().is_some_and(|r| r.workspace_preview)
+    }
+
     fn command(&mut self, command: Command) {
         match command {
             Command::Quit => self.quit = true,
@@ -384,7 +388,8 @@ impl App {
             Command::BehindWindows(on) => {
                 self.settings.behind_windows = on;
                 let over = self.settings.over_full_screen;
-                self.screens.iter_mut().for_each(|screen| screen.set_layer(on, over));
+                let behind = self.behind();
+                self.screens.iter_mut().for_each(|screen| screen.set_layer(behind, over));
             }
             Command::Performance(max) => {
                 self.settings.max_performance = max;
@@ -392,7 +397,7 @@ impl App {
             }
             Command::OverFullScreen(on) => {
                 self.settings.over_full_screen = on;
-                let behind = self.settings.behind_windows;
+                let behind = self.behind();
                 self.screens.iter_mut().for_each(|screen| screen.set_layer(behind, on));
                 if !on && self.screens.iter_mut().fold(false, |left, screen| screen.leave_full_screen() || left) {
                     self.place_screens();
@@ -489,7 +494,14 @@ impl App {
             {
                 log!("windows front to back: {}", window_list(next));
             }
+            let previous = self.behind();
             self.report = report;
+            let behind = self.behind();
+            if previous != behind {
+                for screen in &mut self.screens {
+                    screen.set_layer(behind, self.settings.over_full_screen);
+                }
+            }
             self.place_screens();
             self.hand_over(now);
         }
@@ -690,7 +702,7 @@ impl App {
                 bounds,
                 refresh,
                 simulation,
-                screen::layer_for(self.settings.behind_windows, self.settings.over_full_screen),
+                screen::layer_for(self.behind(), self.settings.over_full_screen),
             );
             screen.max_rate = self.settings.max_performance;
             screen.panel = self.settings.panel;
@@ -924,6 +936,7 @@ fn new_simulation(bounds: &Area, settings: &Settings, budget: PowerBudget) -> Sn
     simulation.thaws = settings.melt;
     simulation.accumulates = settings.accumulates();
     simulation.ground_settles = settings.ground;
+    simulation.panel_pass = settings.panel_pass_percent as f32 / 100.0;
     simulation.picture_frost = settings.wallpaper;
     simulation.picture_depth = settings.depth;
     simulation.restore_picture(settings.picture_level as f32 / 1000.0);

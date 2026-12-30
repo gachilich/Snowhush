@@ -4,6 +4,12 @@ This fork adds window snow on Umbriel 1.1. Build the Linux version from this rep
 
 Snowhush subscribes to window, output, overview and session lock events on `UMBRIEL_SOCKET`. Enable **Accumulate → Windows** in the tray. Leave at least six logical pixels between the work area's top and the window. Both tiled and floating windows can collect snow. Umbriel reports layout targets during animations and does not provide an exact stacking order, so overlapping windows may briefly show snow in the wrong place.
 
+### Panel and workspace snow
+
+For a floating Noctalia top bar, enable **Accumulate → Panel**. In `~/.config/snowhush/settings`, set `panelPassPercent=50` and restart Snowhush. Each settling snowflake that hits the panel has a 50% chance to continue to the windows or ground below. Use 0 to catch all of them or 100 to let them all through. Ground accumulation uses `settleGround=1`.
+
+In workspace overview, Umbriel mirrors the snow into each workspace with its wallpaper. Keep `overview.workspace_wallpaper` enabled. Previews on the same display share a snowfall simulation. Window and panel drifts return after closing overview.
+
 ### NixOS
 
 Run from the repository root. The initial build downloads Cargo dependencies and the depth model.
