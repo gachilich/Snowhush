@@ -14,6 +14,7 @@ mod snow;
 mod source;
 mod sway;
 mod tray;
+mod umbriel;
 mod wallpaper;
 mod windows;
 

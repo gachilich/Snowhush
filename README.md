@@ -1,3 +1,29 @@
+## Snowhush for Umbriel
+
+This fork adds window snow on Umbriel 1.1. Build the Linux version from this repository. The download buttons below point to upstream releases.
+
+Snowhush subscribes to window, output, overview and session lock events on `UMBRIEL_SOCKET`. Enable **Accumulate → Windows** in the tray. Leave at least six logical pixels between the work area's top and the window. Both tiled and floating windows can collect snow. Umbriel reports layout targets during animations and does not provide an exact stacking order, so overlapping windows may briefly show snow in the wrong place.
+
+### NixOS
+
+Run from the repository root. The initial build downloads Cargo dependencies and the depth model.
+
+```sh
+cd linux
+nix-shell --run 'cargo build --release --locked'
+nix-build install.nix -o result
+./result/bin/snowhush
+```
+
+Keep the result symlink while using the build. To test with an exposed window in an active Umbriel session, run these commands in `linux/`.
+
+```sh
+nix-shell --run 'cargo test --release --locked'
+nix-shell --run 'cargo test --release --locked umbriel::tests::live_windows -- --ignored --nocapture'
+```
+
+---
+
 <p align="center">
   <a href="https://snowhush.app"><img src="site/assets/icon-512.png" width="128" height="128" alt="Snowhush icon"></a>
 </p>

@@ -152,7 +152,7 @@ pub fn surfaces(report: &Report, area: &Area, shelf: Option<&Shelf>, display: &s
         }
         let room_above = ((window.y - area.y) as f32 >= 6.0 && frame.max_y() < height) || below_display(report, display, window);
         let on_screen = frame.max_x() > 0.0 && frame.min_x() < width && frame.max_y() > 0.0;
-        let fills_screen = frame.width * frame.height >= width * height * 0.9;
+        let fills_screen = (!report.allow_large_tiles || window.full || window.maximized) && frame.width * frame.height >= width * height * 0.9;
         let here = owner(report, window).is_none_or(|owner| owner == display);
         if here && room_above && on_screen && !fills_screen && window.solid && frame.width >= 80.0 && frame.height >= 40.0 {
             let rounded = window.decorated && !window.maximized;

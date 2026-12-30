@@ -1,5 +1,5 @@
 //! Where the other windows are, which Wayland keeps from apps: each compositor tells it in its own way, and
-//! each way ends in the same report. KWin runs a script that calls the app; Hyprland, Sway and niri answer
+//! each way ends in the same report. KWin runs a script that calls the app; Hyprland, Sway, Umbriel and niri answer
 //! over their own sockets.
 
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
@@ -11,7 +11,7 @@ use calloop::ping::Ping;
 use serde::Deserialize;
 use zbus::blocking::Connection as Bus;
 
-use crate::{hyprland, kwin, log, niri, sway};
+use crate::{hyprland, kwin, log, niri, sway, umbriel};
 
 /// A display, in logical pixels on the shared desktop: its bounds and its work area, the part panels leave
 /// free, whose bottom is the ground the snow settles on.
@@ -61,6 +61,9 @@ pub struct Panel {
 #[derive(Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct Report {
     pub screens: Vec<Display>,
+    /// A wide tile can still leave a gap above it in a scrolling layout.
+    #[serde(skip)]
+    pub allow_large_tiles: bool,
     pub windows: Vec<Window>,
     /// Windows on other desktops or activities.
     pub elsewhere: Vec<String>,
@@ -243,6 +246,7 @@ pub enum Source {
     Hyprland,
     Niri,
     Sway,
+    Umbriel,
     KWin,
 }
 
@@ -252,6 +256,8 @@ impl Source {
         let hyprland = hyprland::instance();
         let source = if hyprland.is_some() {
             Source::Hyprland
+        } else if umbriel::socket().is_some() {
+            Source::Umbriel
         } else if std::env::var_os("NIRI_SOCKET").is_some() {
             Source::Niri
         } else if std::env::var_os("SWAYSOCK").is_some() {
@@ -263,6 +269,7 @@ impl Source {
             Source::Hyprland => hyprland.ok_or_else(|| "no Hyprland instance".to_string()).and_then(|folder| hyprland::start(shared, folder)),
             Source::Niri => niri::start(shared),
             Source::Sway => sway::start(shared),
+            Source::Umbriel => umbriel::start(shared),
             Source::KWin => kwin::load_script(bus, show_in_screenshots),
         };
         match started {
@@ -277,6 +284,7 @@ impl Source {
             Source::Hyprland => "Hyprland",
             Source::Niri => "niri",
             Source::Sway => "Sway",
+            Source::Umbriel => "Umbriel",
             Source::KWin => "KWin",
         }
     }
