@@ -10,23 +10,42 @@ For a floating Noctalia top bar, enable **Accumulate → Panel**. In `~/.config/
 
 In workspace overview, Umbriel mirrors the snow into each workspace with its wallpaper. Keep `overview.workspace_wallpaper` enabled. Previews on the same display share a snowfall simulation. A separate click-through layer keeps the drift on the Noctalia bar at desktop scale. Window drifts return after closing overview.
 
-### NixOS
+### Nix flakes and Home Manager
 
-Run from the repository root. The initial build downloads Cargo dependencies and the depth model.
+Run directly with `nix run github:gachilich/Snowhush` or build a checkout with `nix build`. The default package includes the desktop entry and icon. The build fetches the pinned depth weights and Cargo dependencies.
 
-```sh
-cd linux
-nix-shell --run 'cargo build --release --locked'
-nix-build install.nix -o result
-./result/bin/snowhush
+Add the input to your flake.
+
+```nix
+inputs.snowhush = {
+  url = "github:gachilich/Snowhush";
+  inputs.nixpkgs.follows = "nixpkgs";
+};
 ```
 
-Keep the result symlink while using the build. To test with an exposed window in an active Umbriel session, run these commands in `linux/`.
+Pass `inputs` via Home Manager's `extraSpecialArgs` and import the module in your home configuration.
 
-```sh
-nix-shell --run 'cargo test --release --locked'
-nix-shell --run 'cargo test --release --locked umbriel::tests::live_windows -- --ignored --nocapture'
+```nix
+{ inputs, ... }:
+{
+  imports = [ inputs.snowhush.homeManagerModules.default ];
+  programs.snowhush = {
+    enable = true;
+    autostart = false;
+    settings = {
+      intensity = 10;
+      settleGround = true;
+      settlePanel = true;
+      panelPassPercent = 50;
+      snowOnWindows = true;
+    };
+  };
+}
 ```
+
+After activation, restart Snowhush to load changes. Home Manager writes `$XDG_CONFIG_HOME/snowhush/managed`. Declared keys take precedence on startup over the writable `settings` file. Omit any keys you want the tray to control permanently. Set `autostart = true` for a user service tied to `wayland.systemd.target` and leave the tray's Open at Login disabled to avoid duplicate startup.
+
+For local development run `cd linux && nix-shell`, then `cargo test --release --locked`. With an exposed window in an active Umbriel session, also run `cargo test --release --locked umbriel::tests::live_windows -- --ignored --nocapture`.
 
 ---
 

@@ -65,7 +65,10 @@ impl Settings {
     }
 
     pub fn load() -> Settings {
-        let text = config_dir().and_then(|folder| std::fs::read_to_string(folder.join("settings")).ok()).unwrap_or_default();
+        let saved = config_dir().and_then(|folder| std::fs::read_to_string(folder.join("settings")).ok()).unwrap_or_default();
+        // Declarative keys take precedence while runtime counters remain writable.
+        let managed = config_dir().and_then(|dir| std::fs::read_to_string(dir.join("managed")).ok()).unwrap_or_default();
+        let text = format!("{managed}\n{saved}");
         let read = |key: &str| {
             text.lines().find_map(|line| line.split_once('=').filter(|(k, _)| k.trim() == key).and_then(|(_, v)| v.trim().parse::<u32>().ok()))
         };
